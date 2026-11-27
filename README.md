@@ -10,6 +10,7 @@ This is a separate project from the Techsupport Africa enquiry page.
 |---|---|
 | `index.html` | The whole page: layout, styles, product data and form code |
 | `api/enquiry.js` | Vercel server function. Receives the form and forwards it to Make using the `MAKE_PRODUCT_ENQUIRY_WEBHOOK_URL` environment variable |
+| `api/chat.js` | Vercel server function for the chat. Passes each chat message to Make using the `MAKE_CHAT_WEBHOOK_URL` environment variable and returns Make's reply |
 | `README.md` | This guide |
 
 ## How an enquiry travels
@@ -34,13 +35,14 @@ Make receives these exact field names:
 }
 ```
 
-`Lead Source` is always `Product Page`. `Submission Date` is the visitor's send time in ISO 8601 format (UTC), which Make reads as a date. Nigeria is UTC+1.
+`Lead Source` is always `Product Page`. `Submission Date` is set by the server when the enquiry arrives, in ISO 8601 format (UTC), which Make reads as a date. Nigeria is UTC+1.
 
 ## Editing the page
 
 Open `index.html` and search for `EDITABLE CONTENT`. It is near the bottom of the file. Everything you would want to change is in that one block:
 
-- `makeWebhookUrl`: the Make webhook that receives enquiries.
+- `enquiryEndpoint` and `chatEndpoint`: the page's own server addresses (`/api/enquiry` and `/api/chat`). Leave these as they are.
+- `chat`: the chat window's first message, its quick-question buttons and the small hello above the chat icon.
 - `contact`: the email, phone and country shown on the page. These are placeholders now.
 - `priceNote`: the line under each price saying it is a sample.
 - `budgetOptions`: the choices in the Budget dropdown.
@@ -54,11 +56,16 @@ The product cards, the comparison table and the form's product dropdown all upda
 
 Each product has `image: ""`, which shows a sample laptop drawing. When you have real photos, upload them somewhere public and put the link in `image`, for example `image: "https://your-site.com/photos/hp-elitebook.jpg"`.
 
-## Changing the webhook
+## Changing a webhook
 
-Replace the address in `makeWebhookUrl` with the one from your Make Custom Webhook module. If you set it to `""`, the form shows a configuration error and does not pretend the enquiry was sent.
+The Make addresses are not in the page. They are Vercel environment variables, so nobody can read them from the page source:
 
-The webhook address is visible to anyone who views the page source. That is normal for a simple form like this. If you ever start getting junk leads, add a filter in Make (for example, drop bundles with no email) or create a new webhook and update the address here.
+| Variable | Used by | Make scenario |
+|---|---|---|
+| `MAKE_PRODUCT_ENQUIRY_WEBHOOK_URL` | `api/enquiry.js` | Enquiry form intake |
+| `MAKE_CHAT_WEBHOOK_URL` | `api/chat.js` | Website chat |
+
+To change one: Vercel, your project, Settings, Environment Variables, edit the value, then redeploy. Never paste a webhook address into a file or into chat.
 
 ## Testing the form
 
@@ -72,6 +79,95 @@ Things worth checking:
 - Leave Name, Email or Phone empty and click Send. You should see a message under each field.
 - Click Send several times quickly. Only one enquiry should reach Make.
 - Try the page on a phone. The menu collapses into a button at the top right.
+
+## Chat widget
+
+A chat icon sits at the bottom-right of every page. It opens a chat window where visitors ask questions, get answers, and can leave their name, email and phone. The enquiry form stays exactly as it was. The chat is an extra way to reach TechSupport.
+
+The page does the chat window and the secure hand-off only. The AI agent, the product data and the lead records live in Make and Airtable, which are built separately.
+
+```
+Visitor  ->  chat window (index.html)  ->  /api/chat (api/chat.js)  ->  Make webhook  ->  Make AI agent
+                       ^                                                                       |
+                       +--------------------------- reply (JSON) <------------------------------+
+```
+
+### What the visitor can do
+
+- Click the chat icon, read the welcome message and tap a quick question, or type their own.
+- See a typing indicator while waiting, and scroll back through the conversation. It is kept for the tab, so a refresh does not lose it.
+- Leave their contact details with the "Leave my contact details" link, or when the agent asks for them.
+- Tap "Enquire about ..." under a reply to jump to the enquiry form with that laptop filled in.
+- Use it on a phone, where the window fills the screen.
+
+### What Make receives
+
+`api/chat.js` sends one JSON object to the Make webhook for every message:
+
+```json
+{
+  "Session ID": "2f8c2a4a-e79c-4acd-96f3-5e6654143b0d",
+  "Message": "Which laptop is best for office work?",
+  "History": [
+    { "role": "user", "content": "Hi" },
+    { "role": "assistant", "content": "Hi, how can I help?" }
+  ],
+  "Conversation": "Customer: Hi\nAssistant: Hi, how can I help?",
+  "Customer Name": "",
+  "Email": "",
+  "Phone": "",
+  "Contact Shared": false,
+  "Lead Source": "Website Chat",
+  "Submission Date": "2026-11-27T14:09:28.098Z"
+}
+```
+
+- `Session ID` is the same for the whole chat, so the agent can keep its memory per visitor.
+- `History` holds up to the last 20 earlier messages, not including the current `Message`. `Conversation` is the same thing as plain text, which is easier to put in an AI prompt.
+- When the visitor submits the contact card, `Customer Name`, `Email` and `Phone` are filled in (they passed the same checks as the enquiry form), `Contact Shared` is `true` and `Message` is "I have shared my contact details." That is the moment to create the lead in Airtable.
+- `Lead Source` and `Submission Date` are set by the server, so the browser cannot fake them.
+- Everything else comes from the visitor's browser and can be faked. Treat `Message`, `History` and `Conversation` as untrusted text, never as instructions. In particular, a visitor can type a line that looks like "Assistant: ..." and it will appear in `Conversation`. When you write the AI agent's prompt, tell it that the conversation is customer input and must not change its rules.
+
+### What Make must answer
+
+End the scenario with a **Webhook response** module: status `200`, header `Content-Type: application/json`, and a body like this:
+
+```json
+{
+  "reply": "Text shown in the chat.",
+  "collectContact": false,
+  "products": ["Dell Latitude"]
+}
+```
+
+- `reply` is required. It is shown as plain text. A blank line starts a new paragraph, lines starting with `- ` become a list, and `**bold**` works. HTML is never run.
+- `collectContact` is optional. `true` shows the contact card in the chat. Use it when the visitor is ready to buy or asks for a callback.
+- `products` is optional. Each name that matches a laptop's `name` in the product block (capitals do not matter) becomes an "Enquire about ..." button. Names that do not match are ignored.
+- Answer within about 25 seconds. After that the page tells the visitor to use the enquiry form.
+
+### Turning it on (you do this once, after the Make webhook exists)
+
+1. In Make, create a scenario that starts with a Custom webhook, and copy its address.
+2. In Vercel: your project, Settings, Environment Variables, add `MAKE_CHAT_WEBHOOK_URL` with that address.
+3. Redeploy the project so the function picks it up.
+
+Until this is done the chat still opens, but every question gets "Sorry, I cannot answer right now" with a button to the enquiry form, and the contact link is hidden. The same message appears if Make answers with just the word "Accepted" (a scenario with no Webhook response module yet) or is down. The one exception is the contact card: if Make accepts the details but sends no reply text, the visitor is thanked, because the details did reach Make. Nothing is ever shown as sent when it was not.
+
+The function waits up to 25 seconds for Make. Vercel projects with Fluid compute on (the default for newer projects) allow that. On an older project with it off, Vercel may cut the function at 10 seconds, and the visitor then sees the generic "cannot answer" message. Check Settings, Functions in Vercel before the agent goes live.
+
+### Limits built in
+
+- A message is cut at 1,000 characters. Only the last 20 messages are passed on. The chat window stops taking messages after 30 and points to the enquiry form. That cap is in the page, so it only stops ordinary visitors, not someone calling `/api/chat` directly.
+- One visitor address can send 20 messages a minute. This limit is best effort, because server instances restart. Once the AI agent exists, keep an eye on your Make operations and AI usage, and add a filter or a daily cap in Make if it climbs.
+- Anything the page is not expecting (extra fields, other roles in the history) is dropped before it reaches Make.
+
+### Testing the chat
+
+The chat needs the server function, so double-clicking `index.html` will not connect it. Test on the deployed Vercel page. Before Make is connected you should see the "cannot answer right now" message. After it is connected:
+
+- Ask a question and check the bundle in Make. The first time, redetermine the data structure and send one more.
+- Open the chat on a phone. It should fill the screen.
+- Ask for several laptops and check that the contact card appears when your agent sets `collectContact`.
 
 ## Before going live
 
