@@ -434,7 +434,6 @@
     .chat-msg .chat-action { display: block; margin-top: 10px; }
 
     .chat-card { align-self: stretch; display: grid; gap: 10px; padding: 14px; border-radius: 16px; background: rgba(255, 255, 255, .07); border: 1px solid rgba(124, 214, 255, .3); }
-    .chat-card.busy { opacity: .6; pointer-events: none; }
     .chat-card-title { margin: 0; font-size: .9rem; line-height: 1.4; color: #fff; }
     .chat-field { display: grid; gap: 4px; }
     .chat-card label { display: grid; gap: 4px; font-size: .78rem; font-weight: 500; color: var(--on-dark-muted); }
@@ -444,6 +443,12 @@
     .chat-err { font-size: .78rem; color: var(--danger-on-dark); }
     .chat-card-actions { display: flex; align-items: center; gap: 14px; }
     .chat-card-fine { margin: 0; font-size: .74rem; color: rgba(159, 176, 212, .85); }
+    .chat-card.gate { gap: 12px; padding: 16px; border-color: var(--glow); box-shadow: 0 0 0 3px rgba(124, 214, 255, .12); }
+    .chat-gate-head { display: grid; gap: 4px; }
+    .chat-gate-head .chat-card-title { font-size: 1rem; font-weight: 600; }
+    .chat-gate-sub { margin: 0; font-size: .82rem; line-height: 1.45; color: var(--on-dark-muted); }
+    .chat-req { color: var(--glow); font-weight: 600; }
+    .chat-card.gate .chat-action { flex: 1; padding: 12px 14px; font-size: .94rem; }
 
     .chat-form { display: flex; gap: 8px; padding: 12px 14px 8px; border-top: 1px solid rgba(255, 255, 255, .1); }
     .chat-form input { flex: 1; min-width: 0; font: inherit; font-size: 16px; color: #fff; background: rgba(255, 255, 255, .08); border: 1px solid rgba(255, 255, 255, .18); border-radius: 14px; padding: 12px 14px; }
@@ -762,7 +767,7 @@
       </button>
     </form>
     <div class="chat-foot">
-      <button class="chat-link" id="chat-share" type="button">Leave my contact details</button>
+      <button class="chat-link" id="chat-share" type="button" hidden>Change my details</button>
       <span>Replies may be automated. Our team confirms price and stock.</span>
     </div>
   </section>
@@ -1230,6 +1235,18 @@
       const teaser = document.getElementById("chat-teaser");
       if (!launcher || !panel || !log || !form || !input) return;
 
+      /* ---------- contact details: required before chatting ---------- */
+
+      // The same checks as the enquiry form. api/chat.js checks them again on the server.
+      const RULES = {
+        name: (v) => (v ? "" : "Enter your name."),
+        phone: (v) => (!v ? "Enter your phone number." : /^[+()\d\s-]{7,20}$/.test(v) ? "" : "Enter a valid phone number, like 0803 000 0000."),
+        email: (v) => (!v ? "Enter your email address." : /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v) ? "" : "Enter a valid email address."),
+      };
+      function validContact(c) {
+        return !!c && typeof c === "object" && Object.keys(RULES).every((k) => typeof c[k] === "string" && !RULES[k](c[k].trim()));
+      }
+
       /* ---------- saved conversation (this tab only) ---------- */
 
       function newId() {
@@ -1241,13 +1258,13 @@
           const s = JSON.parse(sessionStorage.getItem(STORE_KEY));
           if (s && typeof s.sessionId === "string" && Array.isArray(s.messages)) {
             s.messages = s.messages.filter((m) => m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string");
-            s.contactShared = s.contactShared === true;
+            s.contact = validContact(s.contact) ? { name: s.contact.name, phone: s.contact.phone, email: s.contact.email } : null;
             return s;
           }
         } catch (e) { /* storage can be blocked, the chat still works without it */ }
         return null;
       }
-      const state = load() || { sessionId: newId(), messages: [], contactShared: false };
+      const state = load() || { sessionId: newId(), messages: [], contact: null };
       function save() {
         try { sessionStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch (e) { /* ignore */ }
       }
@@ -1261,6 +1278,12 @@
         return node;
       }
       function toBottom() { log.scrollTop = log.scrollHeight; }
+      // While the details form is showing, scroll so its heading is in view, not its bottom.
+      function showLatest() {
+        const gate = log.querySelector(".chat-card.gate");
+        if (!gate) return toBottom();
+        log.scrollTop += gate.getBoundingClientRect().top - log.getBoundingClientRect().top - 12;
+      }
       function userCount() { return state.messages.filter((m) => m.role === "user").length; }
 
       // Turn a reply into safe DOM: paragraphs, bullet lists and **bold**. Nothing is run as HTML.
@@ -1363,8 +1386,8 @@
         launcher.setAttribute("aria-expanded", String(open));
         if (open) {
           hideTeaser();
-          toBottom();
-          input.focus({ preventScroll: true });
+          showLatest();
+          focusNext();
         } else if (restoreFocus !== false) {
           launcher.focus({ preventScroll: true });
         }
@@ -1405,9 +1428,26 @@
 
       let busy = false;
       let locked = false; // true once a chat has used up its messages
+
+      // The message box only works once the visitor has given their details.
+      function syncInput() {
+        const off = locked || !state.contact;
+        input.disabled = off;
+        sendBtn.disabled = off || busy;
+        input.placeholder = locked ? "Please use the enquiry form"
+          : !state.contact ? "Fill in your details first"
+          : "Type your question";
+        shareBtn.hidden = !state.contact || locked;
+      }
       function setBusy(on) {
         busy = on;
-        sendBtn.disabled = on || locked;
+        syncInput();
+      }
+      // Put the cursor where the visitor needs to type next.
+      function focusNext() {
+        const gate = log.querySelector(".chat-card.gate");
+        if (gate) gate.elements.name.focus({ preventScroll: true });
+        else if (!input.disabled) input.focus({ preventScroll: true });
       }
 
       // After the last allowed message, stop taking more and point to the enquiry form.
@@ -1415,31 +1455,31 @@
         if (locked || userCount() < MAX_USER_MESSAGES) return;
         locked = true;
         input.value = "";
-        input.disabled = true;
-        sendBtn.disabled = true;
-        input.placeholder = "Please use the enquiry form";
+        syncInput();
         addNote("We have covered a lot here. For anything more, please send an enquiry and our team will reply.", true);
       }
 
       // Customer-friendly wording for each way a request can fail. The code is also logged for you.
       function fail(code) {
         if (window.console) console.warn("TechSupport chat: request failed (" + code + ")");
-        if (code === "not_configured") {
-          // Details typed into the card could never be saved, so stop offering it.
-          shareBtn.hidden = true;
-          const open = log.querySelector(".chat-card");
-          if (open) open.remove();
-        }
         if (code === "rate_limited") return addNote("You are sending messages very quickly. Please wait a moment and try again.");
-        if (code === "bad_contact") return addNote("I could not save those details. Please check them and try again.");
+        if (code === "contact_required" || code === "bad_contact") {
+          // The server did not accept the saved details, so ask for them again.
+          state.contact = null;
+          save();
+          syncInput();
+          addNote("Please check your name, phone number and email, then try again.");
+          return showGate();
+        }
         if (code === "timeout") return addNote("That is taking longer than expected. Please try again, or send us an enquiry and our team will reply.", true);
         return addNote("Sorry, I cannot answer right now. You can send an enquiry and our sales team will reply.", true);
       }
 
       // fromInput is true when the text came from the message box, so it can be put back if sending fails.
-      async function send(text, contact, fromInput) {
+      async function send(text, fromInput) {
         const msg = String(text || "").trim();
         if (!msg || busy || locked) return false;
+        if (!state.contact) { showGate(); return false; }
         if (!endpoint) { fail("not_configured"); return false; }
         if (userCount() >= MAX_USER_MESSAGES) { applyCap(); return false; }
 
@@ -1458,7 +1498,8 @@
           const res = await fetch(endpoint, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ sessionId: state.sessionId, message: msg, history, contact: contact || undefined }),
+            // The visitor's details go with every message, so Make always knows who is asking.
+            body: JSON.stringify({ sessionId: state.sessionId, message: msg, history, contact: state.contact }),
             signal: controller.signal,
           });
           let data = null;
@@ -1470,17 +1511,6 @@
             state.messages.push({ role: "assistant", content: data.reply });
             addBot(data.reply);
             addProductChips(Array.isArray(data.products) ? data.products : []);
-            if (contact) { state.contactShared = true; shareBtn.hidden = true; }
-            else if (data.collectContact && !state.contactShared) addContactCard();
-          } else if (contact && res.ok && data && data.code === "no_reply" && data.delivered) {
-            // Make took the details but sent no reply text. The details are safe, so do not make
-            // the visitor send them again.
-            ok = true;
-            const thanks = "Thanks. Our sales team has your details and will be in touch.";
-            state.messages.push({ role: "assistant", content: thanks });
-            addBot(thanks);
-            state.contactShared = true;
-            shareBtn.hidden = true;
           } else {
             fail(data && data.code ? data.code : "upstream");
           }
@@ -1500,70 +1530,95 @@
         }
         applyCap();
         save();
-        if (!log.querySelector(".chat-card")) input.focus({ preventScroll: true });
+        focusNext();
         return ok;
       }
 
       form.addEventListener("submit", (e) => {
         e.preventDefault();
         if (!input.value.trim() || busy) return;
-        send(input.value, null, true);
+        send(input.value, true);
       });
 
-      /* ---------- contact details card ---------- */
+      /* ---------- the details form shown before the chat starts ---------- */
 
-      const RULES = {
-        name: (v) => (v ? "" : "Enter your name."),
-        email: (v) => (!v ? "Enter your email address." : /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v) ? "" : "Enter a valid email address."),
-        phone: (v) => (!v ? "Enter your phone number." : /^[+()\d\s-]{7,20}$/.test(v) ? "" : "Enter a valid phone number, like 0803 000 0000."),
-      };
+      function field(name, label, type, attrs) {
+        return '<div class="chat-field"><label>' +
+          '<span>' + label + ' <span class="chat-req" aria-hidden="true">*</span></span>' +
+          '<input name="' + name + '" type="' + type + '" required aria-required="true" aria-describedby="chat-e-' + name + '" ' + attrs + ' />' +
+          '</label><span class="chat-err" id="chat-e-' + name + '" role="alert"></span></div>';
+      }
 
-      function addContactCard() {
-        const existing = log.querySelector(".chat-card");
+      // editing is true when the visitor already gave details and wants to change them.
+      function showGate(editing) {
+        const existing = log.querySelector(".chat-card.gate");
         if (existing) { existing.scrollIntoView({ block: "nearest" }); existing.elements.name.focus({ preventScroll: true }); return; }
-        const card = el("form", "chat-card");
+        clearChips();
+        const card = el("form", "chat-card gate");
         card.noValidate = true;
+        card.setAttribute("aria-label", "Your details");
         card.innerHTML =
-          '<p class="chat-card-title">Leave your details and our sales team will follow up with you.</p>' +
-          '<div class="chat-field"><label>Name<input name="name" type="text" autocomplete="name" maxlength="120" aria-describedby="chat-e-name" /></label><span class="chat-err" id="chat-e-name" role="alert"></span></div>' +
-          '<div class="chat-field"><label>Email<input name="email" type="email" autocomplete="email" maxlength="160" aria-describedby="chat-e-email" /></label><span class="chat-err" id="chat-e-email" role="alert"></span></div>' +
-          '<div class="chat-field"><label>Phone<input name="phone" type="tel" inputmode="tel" autocomplete="tel" maxlength="40" placeholder="e.g. 0803 000 0000" aria-describedby="chat-e-phone" /></label><span class="chat-err" id="chat-e-phone" role="alert"></span></div>' +
-          '<div class="chat-card-actions"><button class="chat-action" type="submit">Share my details</button><button class="chat-link" type="button" data-skip>Not now</button></div>' +
-          '<p class="chat-card-fine">We only use your details to reply to you.</p>';
+          '<div class="chat-gate-head">' +
+            '<p class="chat-card-title">' + (editing ? "Update your details" : "Before we start, tell us who you are") + '</p>' +
+            '<p class="chat-gate-sub">Your name, phone number and email are required to chat, so our sales team can follow up with you. <span class="chat-req">*</span> = required</p>' +
+          '</div>' +
+          field("name", "Full name", "text", 'autocomplete="name" maxlength="120" placeholder="e.g. Ada Okafor"') +
+          field("phone", "Phone number", "tel", 'inputmode="tel" autocomplete="tel" maxlength="40" placeholder="e.g. 0803 000 0000"') +
+          field("email", "Email address", "email", 'autocomplete="email" maxlength="160" placeholder="e.g. ada@example.com"') +
+          '<div class="chat-card-actions"><button class="chat-action" type="submit">' + (editing ? "Save details" : "Start chat") + '</button>' +
+            (editing ? '<button class="chat-link" type="button" data-cancel>Cancel</button>' : "") + '</div>' +
+          '<p class="chat-card-fine">We only use your details to reply to you about your enquiry.</p>';
+        if (editing && state.contact) Object.keys(RULES).forEach((k) => { card.elements[k].value = state.contact[k]; });
         log.appendChild(card);
-        toBottom();
-        card.elements.name.focus({ preventScroll: true });
+        showLatest();
+        if (panel.classList.contains("open")) card.elements.name.focus({ preventScroll: true });
 
-        card.querySelector("[data-skip]").addEventListener("click", () => { card.remove(); input.focus({ preventScroll: true }); });
-        card.addEventListener("submit", async (e) => {
+        const cancel = card.querySelector("[data-cancel]");
+        if (cancel) cancel.addEventListener("click", () => {
+          card.remove();
+          // If the server rejected the saved details meanwhile, the form must come back.
+          if (!state.contact) return showGate();
+          if (!state.messages.length && !locked) addSuggestions();
+          focusNext();
+        });
+
+        card.addEventListener("submit", (e) => {
           e.preventDefault();
-          if (busy) return;
+          if (busy) return; // wait for the reply in progress, which still uses the old details
           const values = {};
           let firstBad = null;
           Object.keys(RULES).forEach((name) => {
-            const field = card.elements[name];
-            values[name] = field.value.trim();
+            const f = card.elements[name];
+            values[name] = f.value.trim();
             const msg = RULES[name](values[name]);
-            field.closest(".chat-field").querySelector(".chat-err").textContent = msg;
-            if (msg) { field.setAttribute("aria-invalid", "true"); firstBad = firstBad || field; } else { field.removeAttribute("aria-invalid"); }
+            f.closest(".chat-field").querySelector(".chat-err").textContent = msg;
+            if (msg) { f.setAttribute("aria-invalid", "true"); firstBad = firstBad || f; } else { f.removeAttribute("aria-invalid"); }
           });
           if (firstBad) { firstBad.focus(); return; }
-          card.classList.add("busy");
-          const ok = await send("I have shared my contact details.", values);
-          card.classList.remove("busy");
-          if (ok) card.remove();
+
+          const wasEditing = !!state.contact;
+          state.contact = values;
+          save();
+          card.remove();
+          syncInput();
+          if (wasEditing || locked) addBot("Thanks, your details are updated.");
+          else addBot("Thanks, " + values.name.split(/\s+/)[0] + ". What would you like to know?");
+          if (!state.messages.length && !locked) addSuggestions();
+          toBottom();
+          focusNext();
         });
       }
-      shareBtn.addEventListener("click", addContactCard);
+      shareBtn.addEventListener("click", () => showGate(true));
 
       /* ---------- first paint ---------- */
 
       addBot(CFG.welcome);
       state.messages.forEach((m) => (m.role === "user" ? addMe(m.content) : addBot(m.content)));
-      if (!state.messages.length) addSuggestions();
-      shareBtn.hidden = state.contactShared;
+      if (!state.contact) showGate();
+      else if (!state.messages.length) addSuggestions();
+      syncInput();
       applyCap();
-      toBottom();
+      showLatest();
     })();
   </script>
 </body>

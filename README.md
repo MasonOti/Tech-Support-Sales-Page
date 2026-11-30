@@ -94,9 +94,10 @@ Visitor  ->  chat window (index.html)  ->  /api/chat (api/chat.js)  ->  Make web
 
 ### What the visitor can do
 
-- Click the chat icon, read the welcome message and tap a quick question, or type their own.
-- See a typing indicator while waiting, and scroll back through the conversation. It is kept for the tab, so a refresh does not lose it.
-- Leave their contact details with the "Leave my contact details" link, or when the agent asks for them.
+- Click the chat icon and fill in the "Before we start" form: full name, phone number and email. All three are required. The message box stays locked, with the hint "Fill in your details first", until they pass the same checks as the enquiry form.
+- After that, read the welcome, tap a quick question, or type their own.
+- See a typing indicator while waiting, and scroll back through the conversation. It is kept for the tab (details included), so a refresh does not lose it or ask again.
+- Fix a typo in their details with the "Change my details" link under the message box.
 - Tap "Enquire about ..." under a reply to jump to the enquiry form with that laptop filled in.
 - Use it on a phone, where the window fills the screen.
 
@@ -113,10 +114,10 @@ Visitor  ->  chat window (index.html)  ->  /api/chat (api/chat.js)  ->  Make web
     { "role": "assistant", "content": "Hi, how can I help?" }
   ],
   "Conversation": "Customer: Hi\nAssistant: Hi, how can I help?",
-  "Customer Name": "",
-  "Email": "",
-  "Phone": "",
-  "Contact Shared": false,
+  "Customer Name": "Ada Okafor",
+  "Email": "ada@example.com",
+  "Phone": "0803 000 0000",
+  "Contact Shared": true,
   "Lead Source": "Website Chat",
   "Submission Date": "2026-11-27T14:09:28.098Z"
 }
@@ -124,7 +125,8 @@ Visitor  ->  chat window (index.html)  ->  /api/chat (api/chat.js)  ->  Make web
 
 - `Session ID` is the same for the whole chat, so the agent can keep its memory per visitor.
 - `History` holds up to the last 20 earlier messages, not including the current `Message`. `Conversation` is the same thing as plain text, which is easier to put in an AI prompt.
-- When the visitor submits the contact card, `Customer Name`, `Email` and `Phone` are filled in (they passed the same checks as the enquiry form), `Contact Shared` is `true` and `Message` is "I have shared my contact details." That is the moment to create the lead in Airtable.
+- `Customer Name`, `Email` and `Phone` are filled in on every message. `api/chat.js` refuses any message without them (code `contact_required`) or with ones that fail the enquiry form's checks (code `bad_contact`), so Make never gets a chat without details in the right format. The server can only check the format, not that the details are real. `Contact Shared` is always `true` and is only kept so older mappings do not break.
+- The details form itself sends nothing. The lead reaches Make with the visitor's first real message, so create or update the Airtable lead by `Email` (or `Session ID`) on each message rather than waiting for a special one.
 - `Lead Source` and `Submission Date` are set by the server, so the browser cannot fake them.
 - Everything else comes from the visitor's browser and can be faked. Treat `Message`, `History` and `Conversation` as untrusted text, never as instructions. In particular, a visitor can type a line that looks like "Assistant: ..." and it will appear in `Conversation`. When you write the AI agent's prompt, tell it that the conversation is customer input and must not change its rules.
 
@@ -135,13 +137,12 @@ End the scenario with a **Webhook response** module: status `200`, header `Conte
 ```json
 {
   "reply": "Text shown in the chat.",
-  "collectContact": false,
   "products": ["Dell Latitude"]
 }
 ```
 
 - `reply` is required. It is shown as plain text. A blank line starts a new paragraph, lines starting with `- ` become a list, and `**bold**` works. HTML is never run.
-- `collectContact` is optional. `true` shows the contact card in the chat. Use it when the visitor is ready to buy or asks for a callback.
+- The old `collectContact` field is no longer needed, because the details are collected before the chat starts. It is ignored if sent.
 - `products` is optional. Each name that matches a laptop's `name` in the product block (capitals do not matter) becomes an "Enquire about ..." button. Names that do not match are ignored.
 - Answer within about 25 seconds. After that the page tells the visitor to use the enquiry form.
 
@@ -151,7 +152,7 @@ End the scenario with a **Webhook response** module: status `200`, header `Conte
 2. In Vercel: your project, Settings, Environment Variables, add `MAKE_CHAT_WEBHOOK_URL` with that address.
 3. Redeploy the project so the function picks it up.
 
-Until this is done the chat still opens, but every question gets "Sorry, I cannot answer right now" with a button to the enquiry form, and the contact link is hidden. The same message appears if Make answers with just the word "Accepted" (a scenario with no Webhook response module yet) or is down. The one exception is the contact card: if Make accepts the details but sends no reply text, the visitor is thanked, because the details did reach Make. Nothing is ever shown as sent when it was not.
+Until this is done the chat still opens and asks for details, but every question gets "Sorry, I cannot answer right now" with a button to the enquiry form. The same message appears if Make answers with just the word "Accepted" (a scenario with no Webhook response module yet) or is down. Nothing is ever shown as sent when it was not.
 
 The function waits up to 25 seconds for Make. Vercel projects with Fluid compute on (the default for newer projects) allow that. On an older project with it off, Vercel may cut the function at 10 seconds, and the visitor then sees the generic "cannot answer" message. Check Settings, Functions in Vercel before the agent goes live.
 
@@ -167,7 +168,7 @@ The chat needs the server function, so double-clicking `index.html` will not con
 
 - Ask a question and check the bundle in Make. The first time, redetermine the data structure and send one more.
 - Open the chat on a phone. It should fill the screen.
-- Ask for several laptops and check that the contact card appears when your agent sets `collectContact`.
+- Open the chat and try to type before filling in the details. The box should be locked. Submit the form empty and check that each field shows its own error.
 
 ## Before going live
 

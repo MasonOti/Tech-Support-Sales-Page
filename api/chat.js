@@ -72,23 +72,23 @@ module.exports = async function handler(req, res) {
     .slice(-MAX_HISTORY)
     .map((m) => ({ role: m.role, content: text(m.content, MAX_MESSAGE) }));
 
-  // Contact details are optional. They are only passed on when the visitor filled in the
-  // chat's contact card, and only when they pass the same checks as the enquiry form.
-  let contact = { name: "", email: "", phone: "" };
-  if (body.contact && typeof body.contact === "object") {
-    const c = {
-      name: text(body.contact.name, 120),
-      email: text(body.contact.email, 160),
-      phone: text(body.contact.phone, 40),
-    };
-    const valid =
-      c.name &&
-      /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(c.email) &&
-      /^[+()\d\s-]{7,20}$/.test(c.phone);
-    if (!valid) {
-      return reply(res, 400, { ok: false, code: "bad_contact", message: "Please check your name, email and phone number." });
-    }
-    contact = c;
+  // Contact details are required. The chat window asks for name, phone and email before the
+  // visitor can type, and sends them with every message. They must pass the same checks as
+  // the enquiry form. This check is the real gate, because anyone can call this endpoint directly.
+  if (!body.contact || typeof body.contact !== "object") {
+    return reply(res, 400, { ok: false, code: "contact_required", message: "Please give your name, phone number and email first." });
+  }
+  const contact = {
+    name: text(body.contact.name, 120),
+    email: text(body.contact.email, 160),
+    phone: text(body.contact.phone, 40),
+  };
+  const validContact =
+    contact.name &&
+    /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contact.email) &&
+    /^[+()\d\s-]{7,20}$/.test(contact.phone);
+  if (!validContact) {
+    return reply(res, 400, { ok: false, code: "bad_contact", message: "Please check your name, email and phone number." });
   }
 
   const payload = {
@@ -100,7 +100,7 @@ module.exports = async function handler(req, res) {
     "Customer Name": contact.name,
     "Email": contact.email,
     "Phone": contact.phone,
-    "Contact Shared": Boolean(contact.email),
+    "Contact Shared": true, // always true now; kept so existing Make mappings do not break
     // The server sets these, so the browser cannot fake them.
     "Lead Source": "Website Chat",
     "Submission Date": new Date().toISOString(),
@@ -126,16 +126,13 @@ module.exports = async function handler(req, res) {
     // Only a real text reply counts. An object or number here means the Make mapping is wrong.
     const answer = data && typeof data === "object" && typeof data.reply === "string" ? text(data.reply, MAX_REPLY) : "";
     if (!answer) {
-      // "delivered" tells the page that Make did accept the message, so a contact card
-      // that was submitted does not look failed and get sent twice.
-      return reply(res, 200, { ok: false, code: "no_reply", delivered: true, message: "The chat service did not send a reply." });
+      return reply(res, 200, { ok: false, code: "no_reply", message: "The chat service did not send a reply." });
     }
 
     return reply(res, 200, {
       ok: true,
       reply: answer,
-      // Optional hints from the agent. The page decides how to show them.
-      collectContact: data.collectContact === true,
+      // Optional hint from the agent. The page decides how to show it.
       products: (Array.isArray(data.products) ? data.products : []).filter((p) => typeof p === "string").slice(0, 3).map((p) => text(p, 80)).filter(Boolean),
     });
   } catch (err) {
