@@ -534,8 +534,8 @@
     <section class="section" id="products">
       <div class="wrap">
         <div class="section-head">
-          <h2 class="section-title">Laptops ready for real work</h2>
-          <p class="section-intro">Compare the main specifications, then send an enquiry. Our sales team confirms the price, availability and the right configuration for you.</p>
+          <h2 class="section-title">Bestsellers</h2>
+          <p class="section-intro">Our most popular laptops, with starting prices. Ask our assistant to compare every version and find one in your budget.</p>
         </div>
 
         <!-- Cards are built from the editable product block near the bottom of this file -->
@@ -832,12 +832,29 @@
       ],
 
       products: [
+        // Bestsellers: one card per model. "category" is the use tag shown on the card
+        // (Office work, School or Heavy tasks). Specs and price are the cheapest in-stock version.
         {
-          id: "hp-elitebook",
-          name: "HP EliteBook",
-          category: "Business Laptop",
+          id: "dell-inspiron-15",
+          name: "Dell Inspiron 15",
+          category: "School",
           description:
-            "A slim, well-built laptop for office work, meetings and travel, with a comfortable keyboard and business security features.",
+            "A reliable budget laptop for school work, assignments and everyday use. Also comes with an i5 and more storage.",
+          image: "",
+          illustration: "graphite",
+          imageAlt: "Illustration of a dark grey Dell Inspiron laptop",
+          processor: "Intel Core i3 (12th Gen)",
+          ram: "8 GB",
+          storage: "256 GB SSD",
+          screen: '15.6" Full HD',
+          price: 360000,
+        },
+        {
+          id: "hp-elitebook-840",
+          name: "HP EliteBook 840 G8",
+          category: "Office work",
+          description:
+            "A slim, well-built laptop for office work, meetings and travel, with a comfortable keyboard and business security features. Also comes with an i7.",
           image: "",
           illustration: "silver",
           imageAlt: "Illustration of a silver HP EliteBook laptop",
@@ -848,34 +865,19 @@
           price: 650000,
         },
         {
-          id: "dell-latitude",
-          name: "Dell Latitude",
-          category: "Professional Laptop",
+          id: "lenovo-legion-5",
+          name: "Lenovo Legion 5",
+          category: "Heavy tasks",
           description:
-            "A dependable everyday machine for professionals who need solid performance for documents, spreadsheets and video calls.",
-          image: "",
-          illustration: "graphite",
-          imageAlt: "Illustration of a dark grey Dell Latitude laptop",
-          processor: "Intel Core i5 (11th Gen)",
-          ram: "8 GB",
-          storage: "256 GB SSD",
-          screen: '14" Full HD',
-          price: 520000,
-        },
-        {
-          id: "lenovo-thinkpad",
-          name: "Lenovo ThinkPad",
-          category: "Business and Productivity Laptop",
-          description:
-            "Known for its keyboard and durability. A good fit for heavy multitasking, long workdays and users who type a lot.",
+            "Our most powerful laptop, with a dedicated graphics card for design, video editing and gaming.",
           image: "",
           illustration: "black",
-          imageAlt: "Illustration of a black Lenovo ThinkPad laptop",
-          processor: "Intel Core i7 (11th Gen)",
+          imageAlt: "Illustration of a black Lenovo Legion laptop",
+          processor: "AMD Ryzen 7 7840HS",
           ram: "16 GB",
-          storage: "512 GB SSD",
-          screen: '14" Full HD',
-          price: 720000,
+          storage: "1 TB SSD",
+          screen: '15.6" QHD 165Hz',
+          price: 1200000,
         },
       ],
     };
@@ -972,9 +974,9 @@
 
       function CompareTable(products) {
         const head = `<thead><tr><th scope="col"><span class="sr-only">Specification</span></th>${products.map((p) => `<th scope="col">${esc(p.name)}</th>`).join("")}</tr></thead>`;
-        const rows = [{ key: "category", label: "Category" }].concat(SPECS).map((s) =>
+        const rows = [{ key: "category", label: "Best for" }].concat(SPECS).map((s) =>
           `<tr><th scope="row">${s.label}</th>${products.map((p) => `<td>${esc(p[s.key])}</td>`).join("")}</tr>`).join("");
-        const price = `<tr><th scope="row">Sample price</th>${products.map((p) => `<td>${naira.format(p.price)}</td>`).join("")}</tr>`;
+        const price = `<tr><th scope="row">From (sample price)</th>${products.map((p) => `<td>${naira.format(p.price)}</td>`).join("")}</tr>`;
         return head + `<tbody>${rows}${price}</tbody>`;
       }
 
@@ -983,7 +985,7 @@
           <div class="spec-head"><span class="spec-name">${esc(p.name)}</span><span class="spec-cat">${esc(p.category)}</span></div>
           <ul class="spec-rows">${SPECS.map((s) => `<li><span>${s.label}</span><span>${esc(p[s.key])}</span></li>`).join("")}</ul>
           <div class="spec-foot">
-            <span class="spec-price">${naira.format(p.price)}<small>Sample price</small></span>
+            <span class="spec-price"><small class="price-from">From</small>${naira.format(p.price)}<small>Sample price</small></span>
             <button class="btn btn-glow" type="button" data-enquire="${esc(p.name)}">Enquire</button>
           </div>`;
       }

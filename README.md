@@ -27,7 +27,7 @@ Make receives these exact field names:
   "Customer Name": "Ada Test",
   "Email": "ada@example.com",
   "Phone": "0803 000 0000",
-  "Product Interested In": "Dell Latitude",
+  "Product Interested In": "HP EliteBook 840 G8",
   "Budget": "₦400,000 to ₦600,000",
   "Customer Message": "Need 3 for the office",
   "Lead Source": "Product Page",
@@ -137,7 +137,7 @@ End the scenario with a **Webhook response** module: status `200`, header `Conte
 ```json
 {
   "reply": "Text shown in the chat.",
-  "products": ["Dell Latitude"]
+  "products": ["HP EliteBook 840 G8"]
 }
 ```
 
