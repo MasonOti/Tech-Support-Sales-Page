@@ -305,6 +305,9 @@
     .field-error:empty { display: none; }
     .field.flash select { animation: flash 1.3s var(--ease); }
     @keyframes flash { 0% { box-shadow: 0 0 0 0 rgba(124, 214, 255, .7); border-color: var(--glow); } 100% { box-shadow: 0 0 0 12px rgba(124, 214, 255, 0); } }
+    .check-field { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; font-size: .92rem; color: var(--on-dark); cursor: pointer; }
+    .check-field input { width: 18px; height: 18px; margin: 0; flex: none; accent-color: var(--glow); cursor: pointer; }
+    .check-field input:focus-visible { outline: 2px solid var(--glow); outline-offset: 3px; }
     .hp-field { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
     .form-actions { margin-top: 26px; }
     .form-fineprint { margin-top: 12px; text-align: center; font-size: .82rem; color: var(--on-dark-muted); }
@@ -664,6 +667,10 @@
                 <textarea id="f-message" name="message" maxlength="2000" placeholder="What will you use the laptop for? How many do you need?"></textarea>
                 <span class="field-error" id="e-message"></span>
               </div>
+              <label class="check-field" for="f-discuss-price">
+                <input id="f-discuss-price" name="discussPrice" type="checkbox" />
+                I'd like to discuss the price
+              </label>
               <!-- Spam trap: hidden from people, often filled in by bots -->
               <div class="hp-field" aria-hidden="true">
                 <label for="f-website">Website</label>
@@ -1161,12 +1168,14 @@
           "Product Interested In": field("product").value,
           "Budget": field("budget").value,
           "Customer Message": field("message").value.trim(),
+          // true or false. api/enquiry.js turns it into Price status: Negotiating or Fixed.
+          "Discuss Price": field("discussPrice").checked,
           "Lead Source": "Product Page",
           "Submission Date": new Date().toISOString(),
         };
 
         // Block an identical enquiry that was already sent from this page.
-        const key = JSON.stringify([payload["Customer Name"], payload["Email"], payload["Phone"], payload["Product Interested In"], payload["Budget"], payload["Customer Message"]]);
+        const key = JSON.stringify([payload["Customer Name"], payload["Email"], payload["Phone"], payload["Product Interested In"], payload["Budget"], payload["Customer Message"], payload["Discuss Price"]]);
         if (key === lastSentKey) {
           showStatus("This enquiry has already been sent. Change the details to send a new one.");
           return;

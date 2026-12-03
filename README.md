@@ -30,10 +30,13 @@ Make receives these exact field names:
   "Product Interested In": "HP EliteBook 840 G8",
   "Budget": "₦400,000 to ₦600,000",
   "Customer Message": "Need 3 for the office",
+  "Price status": "Fixed",
   "Lead Source": "Product Page",
   "Submission Date": "2026-11-16T10:14:23.413Z"
 }
 ```
+
+`Price status` is `Negotiating` when the visitor ticks "I'd like to discuss the price", otherwise `Fixed`. The page sends the checkbox as `"Discuss Price": true` or `false`, and the server turns it into `Price status`, so Make never sees `Discuss Price`.
 
 `Lead Source` is always `Product Page`. `Submission Date` is set by the server when the enquiry arrives, in ISO 8601 format (UTC), which Make reads as a date. Nigeria is UTC+1.
 

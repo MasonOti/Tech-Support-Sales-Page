@@ -37,6 +37,10 @@ module.exports = async function handler(req, res) {
     return res.status(400).json({ success: false, message: "Please fill in the required fields." });
   }
 
+  // The "I'd like to discuss the price" checkbox arrives as true or false.
+  // Only a real true counts, so any other value is recorded as Fixed.
+  payload["Price status"] = body["Discuss Price"] === true ? "Negotiating" : "Fixed";
+
   // The server sets these two, so the browser cannot fake them.
   payload["Lead Source"] = "Product Page";
   payload["Submission Date"] = new Date().toISOString();
