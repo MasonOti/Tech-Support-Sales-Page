@@ -11,6 +11,7 @@ This is a separate project from the Techsupport Africa enquiry page.
 | `index.html` | The whole page: layout, styles, product data and form code |
 | `api/enquiry.js` | Vercel server function. Receives the form and forwards it to Make using the `MAKE_PRODUCT_ENQUIRY_WEBHOOK_URL` environment variable |
 | `api/chat.js` | Vercel server function for the chat. Passes each chat message to Make using the `MAKE_CHAT_WEBHOOK_URL` environment variable and returns Make's reply |
+| `api/products.js` | Vercel server function. Reads the in-stock laptops and prices from Airtable ("Product information" table) for the form, using the `AIRTABLE_TOKEN` environment variable |
 | `README.md` | This guide |
 
 ## How an enquiry travels
@@ -38,6 +39,22 @@ Make receives these exact field names:
 
 `Price status` is `Negotiating` when the visitor ticks "I'd like to discuss the price", otherwise `Fixed`. The page sends the checkbox as `"Discuss Price": true` or `false`, and the server turns it into `Price status`, so Make never sees `Discuss Price`.
 
+### The laptop list and the listed price
+
+The form's "Product Interested In" list comes live from Airtable through `/api/products`: every laptop with `Stock Available` above 0 and `Product Status` set to "Available", grouped by brand, with its price. Vercel keeps the list for 5 minutes and may serve the old copy for up to 10 more while it fetches a new one, so a price changed in Airtable can take up to about 15 minutes to show.
+
+- Choosing a laptop fills Budget with its price, for example `₦720,000 (listed price)`, unless the visitor already typed their own budget.
+- Ticking "I'd like to discuss the price" clears that price so they can type an offer. Unticking puts it back.
+- The **Enquire** buttons on the cards pick the cheapest version of that model, the "From" price on the card.
+- Budget is a text box. Visitors can type any amount or pick one of the `budgetOptions` ranges.
+- If `/api/products` fails, or `AIRTABLE_TOKEN` is not set, the list shows the model names from `products` without prices, and the form still works.
+
+`AIRTABLE_TOKEN` is an Airtable personal access token with only the `data.records:read` scope and access to the "Tech Support Sales CRM" base. Create it in Airtable (Builder hub, Personal access tokens) and add it in Vercel (Settings, Environment Variables), then redeploy. Never put it in a file or chat.
+
+### The chat suggestion in the form
+
+A box under the checkbox suggests the chat when the visitor ticks "discuss the price", picks "Not sure yet, please advise", or picks a laptop with an empty Budget. Its button, and the "Ask our chat assistant" link at the top of the form, open the chat with the name, phone and email already typed in the form copied into the chat's details card. This only happens while the chat is still asking for details. If the visitor already filled in the chat's details in this tab, those are kept.
+
 `Lead Source` is always `Product Page`. `Submission Date` is set by the server when the enquiry arrives, in ISO 8601 format (UTC), which Make reads as a date. Nigeria is UTC+1.
 
 ## Editing the page
@@ -48,12 +65,12 @@ Open `index.html` and search for `EDITABLE CONTENT`. It is near the bottom of th
 - `chat`: the chat window's first message, its quick-question buttons and the small hello above the chat icon.
 - `contact`: the email, phone and country shown on the page. These are placeholders now.
 - `priceNote`: the line under each price saying it is a sample.
-- `budgetOptions`: the choices in the Budget dropdown.
+- `budgetOptions`: the ranges suggested under the Budget box.
 - `products`: one `{ ... }` block per laptop, with `name`, `category`, `description`, `processor`, `ram`, `storage`, `screen` and `price`.
 
 Write `price` as a plain number, like `650000`. The page shows it as ₦650,000.
 
-The product cards, the comparison table and the form's product dropdown all update from this block. To add a laptop, copy a block and change it. To remove one, delete its block.
+The product cards and the comparison table update from this block. The form's product list comes from Airtable instead (see "The laptop list and the listed price"), and only falls back to these model names. To add a laptop, copy a block and change it. To remove one, delete its block.
 
 ### Product photos
 

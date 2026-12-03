@@ -295,7 +295,7 @@
       background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%239fb0d4' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
       background-repeat: no-repeat; background-position: right 14px center;
     }
-    .field select option { color: var(--ink); background: #fff; }
+    .field select option, .field select optgroup { color: var(--ink); background: #fff; }
     .field input:hover, .field select:hover, .field textarea:hover { border-color: rgba(255, 255, 255, .26); }
     .field input:focus, .field select:focus, .field textarea:focus {
       outline: none; background: rgba(255, 255, 255, .09); border-color: var(--glow); box-shadow: 0 0 0 4px rgba(124, 214, 255, .16);
@@ -305,6 +305,15 @@
     .field-error:empty { display: none; }
     .field.flash select { animation: flash 1.3s var(--ease); }
     @keyframes flash { 0% { box-shadow: 0 0 0 0 rgba(124, 214, 255, .7); border-color: var(--glow); } 100% { box-shadow: 0 0 0 12px rgba(124, 214, 255, 0); } }
+    .form-head .form-help { margin-top: 10px; color: var(--on-dark); }
+    .link-btn { padding: 0; border: 0; background: none; font: inherit; color: var(--glow); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+    .link-btn:hover { color: #fff; }
+    .link-btn:focus-visible { outline: 2px solid var(--glow); outline-offset: 2px; border-radius: 4px; }
+    .chat-nudge { grid-column: 1 / -1; display: flex; align-items: center; gap: 14px; padding: 14px 16px; border-radius: 14px; background: rgba(124, 214, 255, .08); border: 1px solid rgba(124, 214, 255, .3); }
+    .chat-nudge[hidden] { display: none; }
+    .chat-nudge p { flex: 1; font-size: .9rem; color: var(--on-dark); }
+    .chat-nudge .btn { flex: none; }
+    @media (max-width: 560px) { .chat-nudge { flex-direction: column; align-items: stretch; } }
     .check-field { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; font-size: .92rem; color: var(--on-dark); cursor: pointer; }
     .check-field input { width: 18px; height: 18px; margin: 0; flex: none; accent-color: var(--glow); cursor: pointer; }
     .check-field input:focus-visible { outline: 2px solid var(--glow); outline-offset: 3px; }
@@ -629,6 +638,7 @@
           <div class="form-head">
             <h3>Product enquiry</h3>
             <p>Fields marked <span style="color:var(--glow)">*</span> are required.</p>
+            <p class="form-help">Have a question first, or not sure which laptop to pick? <button type="button" class="link-btn" data-open-chat aria-controls="chat-panel">Ask our chat assistant</button>. It replies straight away.</p>
           </div>
 
           <form id="enquiry-form" novalidate>
@@ -650,9 +660,8 @@
               </div>
               <div class="field">
                 <label for="f-budget">Budget <span class="opt">(optional)</span></label>
-                <select id="f-budget" name="budget">
-                  <option value="">Select a range</option>
-                </select>
+                <input id="f-budget" name="budget" type="text" list="budget-options" maxlength="60" autocomplete="off" placeholder="Type an amount or pick a range" />
+                <datalist id="budget-options"></datalist>
                 <span class="field-error" id="e-budget"></span>
               </div>
               <div class="field full" id="product-field">
@@ -671,6 +680,11 @@
                 <input id="f-discuss-price" name="discussPrice" type="checkbox" />
                 I'd like to discuss the price
               </label>
+              <div class="chat-nudge" id="chat-nudge" hidden>
+                <p id="chat-nudge-text"></p>
+                <button type="button" class="btn btn-glass" data-open-chat aria-controls="chat-panel">Chat with our assistant</button>
+              </div>
+              <span class="sr-only" id="chat-nudge-live" aria-live="polite"></span>
               <!-- Spam trap: hidden from people, often filled in by bots -->
               <div class="hp-field" aria-hidden="true">
                 <label for="f-website">Website</label>
@@ -829,7 +843,7 @@
       // Shown under every price so visitors know it is not a confirmed offer.
       priceNote: "Sample price. Final price and availability confirmed by our sales team.",
 
-      // Options in the "Budget" dropdown of the enquiry form.
+      // Suggestions under the "Budget" box of the enquiry form. Visitors can also type their own amount.
       budgetOptions: [
         "Under ₦400,000",
         "₦400,000 to ₦600,000",
@@ -1012,7 +1026,7 @@
 
       const productSelect = document.getElementById("f-product");
       options(productSelect, DATA.products.map((p) => p.name).concat(OTHER_OPTION));
-      options(document.getElementById("f-budget"), DATA.budgetOptions);
+      options(document.getElementById("budget-options"), DATA.budgetOptions);
 
       const { email, phone, country } = DATA.contact;
       document.querySelectorAll('[data-contact="email"]').forEach((el) => { el.textContent = email; el.href = "mailto:" + email; });
@@ -1075,7 +1089,9 @@
         if (!btn) return;
         const name = btn.getAttribute("data-enquire");
         if (card.classList.contains("sent")) resetForm();
-        productSelect.value = name;
+        productSelect.value = matchProduct(name);
+        fillListedPrice();
+        updateNudge();
         clearError("product");
         productField.classList.remove("flash");
         void productField.offsetWidth; // restart the highlight animation
@@ -1131,8 +1147,139 @@
       function showStatus(msg) { statusBox.textContent = msg; statusBox.className = "form-status error"; }
       function clearStatus() { statusBox.textContent = ""; statusBox.className = "form-status"; }
 
+      /* ---------- live laptop list and listed price ---------- */
+
+      // The laptops and prices come live from Airtable through api/products.js.
+      // Until that answers, or if it fails, the list keeps the model names from the
+      // data block above, without prices, and the form still works.
+      const budgetInput = document.getElementById("f-budget");
+      const discussBox = document.getElementById("f-discuss-price");
+      const BUDGET_PLACEHOLDER = budgetInput.placeholder;
+      const OFFER_PLACEHOLDER = "Your offer, e.g. 600,000";
+      const priceOf = new Map(); // exact laptop name -> price in naira
+      let budgetIsListed = false; // true while the Budget box holds the price we filled in
+
+      // Turn a card's model name ("Dell Inspiron 15") into a laptop in the list.
+      // A model with several versions gets its cheapest one, the "From" price on the card.
+      // Only versions written as "Model (specs)" count, so "Lenovo Legion 5" never picks a
+      // "Lenovo Legion 5 Pro". If nothing matches (sold out, or spelled differently in
+      // Airtable), the model name is added to the list so the field is never left empty.
+      function matchProduct(name) {
+        if (!name) return "";
+        if (priceOf.has(name)) return name;
+        const prefix = (name + " (").toLowerCase();
+        let best = "";
+        priceOf.forEach((price, full) => {
+          if (full.toLowerCase().startsWith(prefix) && (!best || price < priceOf.get(best))) best = full;
+        });
+        if (best) return best;
+        if (!Array.from(productSelect.options).some((o) => o.value === name)) {
+          const o = document.createElement("option");
+          o.value = name; o.textContent = name;
+          const other = Array.from(productSelect.options).find((x) => x.value === OTHER_OPTION);
+          productSelect.insertBefore(o, other || null);
+        }
+        return name;
+      }
+
+      // Fill Budget with the chosen laptop's price, unless the customer typed their
+      // own budget or wants to discuss the price.
+      function fillListedPrice() {
+        if (discussBox.checked) return;
+        if (budgetInput.value.trim() && !budgetIsListed) return;
+        const price = priceOf.get(productSelect.value);
+        if (price) {
+          budgetInput.value = naira.format(price) + " (listed price)";
+          budgetIsListed = true;
+        } else if (budgetIsListed) {
+          budgetInput.value = "";
+          budgetIsListed = false;
+        }
+      }
+      // Suggest the chat when the customer wants to talk price, isn't sure which laptop,
+      // or chose a laptop but has no budget in the box.
+      const nudge = document.getElementById("chat-nudge");
+      const nudgeText = document.getElementById("chat-nudge-text");
+      const nudgeLive = document.getElementById("chat-nudge-live");
+      function updateNudge() {
+        const product = productSelect.value;
+        let text = "";
+        if (discussBox.checked) {
+          text = "Want to agree a price first? Our chat assistant can show you laptops that fit your budget right now. You can still send this form too.";
+        } else if (product === OTHER_OPTION) {
+          text = "Not sure which laptop to choose? Tell our chat assistant what you need it for, and it will suggest the right one.";
+        } else if (product && !budgetInput.value.trim()) {
+          text = "No budget in mind yet? Our chat assistant can compare prices with you before you send this.";
+        }
+        if (nudgeText.textContent !== text) nudgeLive.textContent = text; // read out by screen readers
+        nudgeText.textContent = text;
+        nudge.hidden = !text;
+      }
+
+      productSelect.addEventListener("change", () => { fillListedPrice(); updateNudge(); });
+      budgetInput.addEventListener("input", () => { budgetIsListed = false; updateNudge(); });
+      discussBox.addEventListener("change", () => {
+        if (discussBox.checked) {
+          // They want to talk price, so clear our price and let them type an offer.
+          if (budgetIsListed) { budgetInput.value = ""; budgetIsListed = false; }
+          budgetInput.placeholder = OFFER_PLACEHOLDER;
+        } else {
+          budgetInput.placeholder = BUDGET_PLACEHOLDER;
+          fillListedPrice();
+        }
+        updateNudge();
+      });
+
+      function setProductOptions(list) {
+        const chosen = productSelect.value;
+        priceOf.clear();
+        productSelect.innerHTML = '<option value="">Choose a laptop</option>';
+        const byBrand = new Map();
+        list.forEach((p) => {
+          if (!byBrand.has(p.brand)) byBrand.set(p.brand, []);
+          byBrand.get(p.brand).push(p);
+        });
+        byBrand.forEach((items, brand) => {
+          const group = document.createElement("optgroup");
+          group.label = brand || "Other";
+          items.forEach((p) => {
+            const o = document.createElement("option");
+            o.value = p.name;
+            o.textContent = p.name + ", " + naira.format(p.price);
+            group.appendChild(o);
+            priceOf.set(p.name, p.price);
+          });
+          productSelect.appendChild(group);
+        });
+        options(productSelect, [OTHER_OPTION]);
+        // Keep what the visitor already chose (for example from an Enquire button).
+        productSelect.value = matchProduct(chosen);
+        fillListedPrice();
+        updateNudge();
+      }
+
+      (async function loadLiveProducts() {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 8000);
+        try {
+          const res = await fetch("/api/products", { signal: controller.signal });
+          const data = res.ok ? await res.json() : null;
+          const list = data && data.ok && Array.isArray(data.products)
+            ? data.products.filter((p) => p && typeof p.name === "string" && p.name && typeof p.price === "number" && p.price > 0)
+            : [];
+          if (list.length) setProductOptions(list.map((p) => ({ name: p.name, brand: typeof p.brand === "string" ? p.brand : "", price: p.price })));
+        } catch (err) {
+          // Keep the model names. The form works without prices.
+        } finally {
+          clearTimeout(timer);
+        }
+      })();
+
       function resetForm() {
         form.reset();
+        budgetIsListed = false;
+        budgetInput.placeholder = BUDGET_PLACEHOLDER;
+        updateNudge();
         Object.keys(RULES).forEach(clearError);
         clearStatus();
         card.classList.remove("sent");
@@ -1166,7 +1313,7 @@
           "Email": field("email").value.trim(),
           "Phone": field("phone").value.trim(),
           "Product Interested In": field("product").value,
-          "Budget": field("budget").value,
+          "Budget": field("budget").value.trim(),
           "Customer Message": field("message").value.trim(),
           // true or false. api/enquiry.js turns it into Price status: Negotiating or Fixed.
           "Discuss Price": field("discussPrice").checked,
@@ -1411,6 +1558,22 @@
       }
 
       launcher.addEventListener("click", () => setOpen(!panel.classList.contains("open")));
+      // Chat buttons in the enquiry form. Any name, phone and email already typed in the
+      // form are copied into the chat's details card, so the visitor only clicks "Start chat".
+      function prefillFromEnquiry() {
+        const gate = log.querySelector(".chat-card.gate");
+        if (state.contact || !gate) return;
+        const from = { name: "f-name", phone: "f-phone", email: "f-email" };
+        Object.keys(from).forEach((k) => {
+          const src = document.getElementById(from[k]);
+          if (src && src.value.trim() && !gate.elements[k].value) gate.elements[k].value = src.value.trim();
+        });
+      }
+      document.addEventListener("click", (e) => {
+        if (!e.target.closest("[data-open-chat]")) return;
+        prefillFromEnquiry();
+        setOpen(true);
+      });
       document.getElementById("chat-close").addEventListener("click", () => setOpen(false));
       document.addEventListener("keydown", (e) => { if (e.key === "Escape" && panel.classList.contains("open")) setOpen(false); });
       // The page's own "Enquire" buttons scroll to the form, so get the chat window out of the way.
