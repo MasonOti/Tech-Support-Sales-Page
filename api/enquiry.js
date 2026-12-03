@@ -63,8 +63,10 @@ module.exports = async function handler(req, res) {
 // JSON where every non-ASCII character is written as a \uXXXX code, so "₦" travels
 // as "\u20a6". Make turned a raw ₦ into "?", and plain ASCII cannot be misread.
 // Any JSON reader turns the codes back into the real characters.
+// Make still wrote the naira sign into the sheet as "?", even sent as a code,
+// so "₦400,000" is sent as "NGN 400,000" instead.
 function asciiJson(value) {
-  return JSON.stringify(value).replace(/[\u007f-\uffff]/g, (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
+  return JSON.stringify(value).replace(/₦\s*/g, "NGN ").replace(/[\u007f-\uffff]/g, (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
 }
 
 function safeParse(text) {

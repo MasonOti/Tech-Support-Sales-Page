@@ -112,8 +112,9 @@ module.exports = async function handler(req, res) {
     const makeRes = await fetch(webhookUrl, {
       method: "POST",
       headers: { "Content-Type": "application/json; charset=utf-8" },
-      // Non-ASCII characters such as ₦ are sent as \uXXXX codes, so Make cannot misread them.
-      body: JSON.stringify(payload).replace(/[\u007f-\uffff]/g, (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0")),
+      // Other non-ASCII characters are sent as \uXXXX codes.
+      // Make turns the naira sign into "?", so "₦" is sent as "NGN ". Replies to the page keep ₦.
+      body: JSON.stringify(payload).replace(/₦\s*/g, "NGN ").replace(/[\u007f-\uffff]/g, (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0")),
       signal: controller.signal,
     });
     if (!makeRes.ok) {
