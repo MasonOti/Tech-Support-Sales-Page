@@ -111,8 +111,9 @@ module.exports = async function handler(req, res) {
   try {
     const makeRes = await fetch(webhookUrl, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
+      headers: { "Content-Type": "application/json; charset=utf-8" },
+      // Non-ASCII characters such as ₦ are sent as \uXXXX codes, so Make cannot misread them.
+      body: JSON.stringify(payload).replace(/[\u007f-\uffff]/g, (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0")),
       signal: controller.signal,
     });
     if (!makeRes.ok) {

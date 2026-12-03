@@ -48,8 +48,8 @@ module.exports = async function handler(req, res) {
   try {
     const makeRes = await fetch(webhookUrl, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
+      headers: { "Content-Type": "application/json; charset=utf-8" },
+      body: asciiJson(payload),
     });
     if (!makeRes.ok) {
       return res.status(502).json({ success: false, message: "The enquiry service did not accept your enquiry." });
@@ -59,6 +59,13 @@ module.exports = async function handler(req, res) {
     return res.status(502).json({ success: false, message: "Could not reach the enquiry service." });
   }
 };
+
+// JSON where every non-ASCII character is written as a \uXXXX code, so "₦" travels
+// as "\u20a6". Make turned a raw ₦ into "?", and plain ASCII cannot be misread.
+// Any JSON reader turns the codes back into the real characters.
+function asciiJson(value) {
+  return JSON.stringify(value).replace(/[\u007f-\uffff]/g, (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
+}
 
 function safeParse(text) {
   try {
